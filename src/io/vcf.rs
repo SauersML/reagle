@@ -858,6 +858,7 @@ impl VcfReader {
             }
         }
 
+        check_genotypes(&alleles, n_samples, 1 + alt_alleles.len(), line_num)?;
         let marker = Marker::with_end(chrom_idx, pos, end_pos, id, ref_allele, alt_alleles);
 
         Ok((
@@ -880,6 +881,37 @@ impl VcfReader {
                 self.samples.ids().iter().map(|s| s.to_string()).collect();
             self.samples = Arc::new(Samples::from_ids_with_ploidy(sample_ids, ploidy.clone()));
         }
+    }
+}
+
+/// Refuses a record that lacks a sample column or calls an allele that ALT does not
+/// list. Columns keep only the bits their alleles need, so such an allele would read
+/// back as a different one.
+pub(crate) fn check_genotypes(
+    alleles: &[u8],
+    n_samples: usize,
+    n_alleles: usize,
+    line_num: usize,
+) -> Result<()> {
+    if alleles.len() != 2 * n_samples {
+        return Err(ReagleError::parse(
+            line_num,
+            format!(
+                "Expected {n_samples} sample columns, got {}",
+                alleles.len() / 2
+            ),
+        ));
+    }
+    let missing = crate::data::storage::AlleleCode::MISSING.raw();
+    match alleles
+        .iter()
+        .find(|&&a| a != missing && a as usize >= n_alleles)
+    {
+        Some(a) => Err(ReagleError::parse(
+            line_num,
+            format!("GT calls allele {a}, but the record has {n_alleles} alleles"),
+        )),
+        None => Ok(()),
     }
 }
 
@@ -1870,6 +1902,15 @@ mod tests {
         assert_eq!(stats.sum_p_sq.len(), 3);
         assert_eq!(stats.n_haps, 0);
         assert!(!stats.is_imputed);
+    }
+
+    #[test]
+    fn test_check_genotypes_refuses_records_that_do_not_fit() {
+        let missing = crate::data::storage::AlleleCode::MISSING.raw();
+        assert!(check_genotypes(&[0, 1, missing, missing], 2, 2, 5).is_ok());
+        assert!(check_genotypes(&[0, 1], 2, 2, 5).is_err());
+        assert!(check_genotypes(&[0, 2, 0, 0], 2, 2, 5).is_err());
+        assert!(check_genotypes(&[0, 2, 0, 0], 2, 3, 5).is_ok());
     }
 
     #[test]

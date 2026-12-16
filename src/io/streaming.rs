@@ -1222,6 +1222,7 @@ impl StreamingVcfReader {
         }
 
         let n_alleles = 1 + alt_alleles.len();
+        crate::io::vcf::check_genotypes(&alleles, n_samples, n_alleles, line_idx)?;
         let marker = Marker::new(chrom_idx, pos, id, ref_allele, alt_alleles);
         let column = GenotypeColumn::from_alleles(&alleles, n_alleles);
 
