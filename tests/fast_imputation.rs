@@ -887,40 +887,44 @@ fn test_simulated_chip_density() {
     let out_vcf = temp_dir.path().join("output_chip.vcf.gz");
     let dosages = inspect_dosages(&out_vcf, 2);
 
-    // Check concordance on intervening markers
-    // Sample 0 should be ~0, Sample 1 should be ~2
-    let ds0 = dosages[50][0];
-    let ds1 = dosages[50][1];
+    // Every haplotype of a group carries the same alleles, so imputation is a
+    // two-state chain with a closed form. The group is known at both flanking typed
+    // markers. Over d Morgans its correlation is exp(-4 Ne d / n_ref_haps), here
+    // exp(-0.04) per marker, and `x` and `y` are the correlations with either side.
+    // Halfway between typed markers a switch is likely: the dosage of sample 0 is
+    // 0.734 there, not 0.
+    let mut dr2_sum = 0.0f64;
+    for (m, ds) in dosages.iter().enumerate() {
+        let from_left = (m % 100) as f64;
+        let x = (-0.04 * from_left).exp();
+        let y = if m < 900 {
+            (-0.04 * (100.0 - from_left)).exp()
+        } else {
+            0.0
+        };
+        let known = (x + y) / (1.0 + x * y);
+        dr2_sum += known * known;
+        let expected = 1.0 - known;
+        assert!(
+            (ds[0] as f64 - expected).abs() < 0.01,
+            "Sample 0 at marker {m} should be {expected:.4}, got {}",
+            ds[0]
+        );
+        assert!(
+            (ds[1] as f64 - (2.0 - expected)).abs() < 0.01,
+            "Sample 1 at marker {m} should be {:.4}, got {}",
+            2.0 - expected,
+            ds[1]
+        );
+    }
 
-    assert!(ds0 < 0.1, "Sample 0 at Marker 50 should be 0, got {}", ds0);
-    assert!(ds1 > 1.9, "Sample 1 at Marker 50 should be 2, got {}", ds1);
-
-    let ds0 = dosages[150][0];
-    let ds1 = dosages[150][1];
-    assert!(ds0 < 0.1, "Sample 0 at Marker 150 should be 0, got {}", ds0);
-    assert!(ds1 > 1.9, "Sample 1 at Marker 150 should be 2, got {}", ds1);
-
-    // DR2 validation
     let dr2_values = inspect_dr2(&out_vcf);
+    assert_eq!(dr2_values.len(), n_ref_markers);
     let mean_dr2 = compute_mean_dr2(&dr2_values);
-    println!(
-        "Chip density test - Mean DR2: {:.4}, count: {}",
-        mean_dr2,
-        dr2_values.len()
-    );
-
-    // STRICT: All DR2 values must be valid
-    let valid_dr2_count = dr2_values.iter().filter(|&&x| x >= 0.0 && x <= 1.0).count();
+    let expected_dr2 = dr2_sum / n_ref_markers as f64;
     assert!(
-        valid_dr2_count > 0,
-        "No valid DR2 values found in chip density test"
-    );
-
-    // STRICT: High DR2 expected for clear two-population reference structure
-    assert!(
-        mean_dr2 > 0.3,
-        "Mean DR2 too low for chip density test: {:.4} (expected > 0.3)",
-        mean_dr2
+        (mean_dr2 - expected_dr2).abs() < 0.01,
+        "Mean DR2 should be {expected_dr2:.4}, got {mean_dr2:.4}"
     );
 }
 
