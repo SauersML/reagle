@@ -245,31 +245,7 @@ fn run_cli_imputation_capture(
     ref_path: &Path,
     out_prefix: &Path,
 ) -> std::process::Output {
-    let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let debug_bin = manifest_dir.join("target").join("debug").join("reagle");
-    let release_bin = manifest_dir.join("target").join("release").join("reagle");
-    let bin = if let Ok(p) = std::env::var("CARGO_BIN_EXE_reagle") {
-        std::path::PathBuf::from(p)
-    } else if debug_bin.exists() {
-        debug_bin
-    } else if release_bin.exists() {
-        release_bin
-    } else {
-        panic!(
-            "Could not locate reagle binary (checked CARGO_BIN_EXE_reagle, {}, {})",
-            manifest_dir
-                .join("target")
-                .join("debug")
-                .join("reagle")
-                .display(),
-            manifest_dir
-                .join("target")
-                .join("release")
-                .join("reagle")
-                .display()
-        );
-    };
-    std::process::Command::new(bin)
+    std::process::Command::new(env!("CARGO_BIN_EXE_reagle"))
         .arg("--target")
         .arg(target_path)
         .arg("--ref")

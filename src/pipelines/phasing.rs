@@ -161,7 +161,6 @@ fn log_pbwt_cache_isolation_diag() {
         diag.pos_stale_hit_blocked
     );
 }
-use general_mcmc::core::{MarkovChain, Trace};
 
 #[derive(Clone, Copy, Debug, Default)]
 struct SampleCohortStats {
@@ -1677,19 +1676,6 @@ pub struct Stage2OverlapHandoff {
     prior_stage1_gen_pos: Option<f64>,
 }
 
-#[derive(Debug, Clone)]
-struct MosaicTrace {
-    mean_state: f64,
-    switch_rate: f64,
-    log_likelihood: f64,
-}
-
-impl Trace for MosaicTrace {
-    fn trace(&self) -> Vec<f64> {
-        vec![self.mean_state, self.switch_rate, self.log_likelihood]
-    }
-}
-
 struct MosaicBuffers {
     n_states: StateCount,
     fwd: StateAVec32<f32>,
@@ -1829,7 +1815,6 @@ struct MosaicChain<'a, RefSpace = crate::data::AnyMarkerSpace> {
     path1: Vec<u32>, // u32 saves 50% memory vs usize
     path2: Vec<u32>,
     fwd_block: Vec<f32>,
-    trace: MosaicTrace,
     p_no_err: f32,
     p_err: f32,
     first_iteration: bool,
@@ -1903,11 +1888,6 @@ impl<'a, RefSpace> MosaicChain<'a, RefSpace> {
             path1: buffers.path1,
             path2: buffers.path2,
             fwd_block: buffers.fwd_block,
-            trace: MosaicTrace {
-                mean_state: 0.0,
-                switch_rate: 0.0,
-                log_likelihood: 0.0,
-            },
             p_no_err,
             p_err,
             first_iteration: true,
@@ -1942,42 +1922,6 @@ impl<'a, RefSpace> MosaicChain<'a, RefSpace> {
             path2: self.path2,
             fwd_block: self.fwd_block,
         }
-    }
-
-    fn update_trace(&mut self) {
-        if self.n_markers == 0 {
-            self.trace.mean_state = 0.0;
-            self.trace.switch_rate = 0.0;
-            self.trace.log_likelihood = 0.0;
-            return;
-        }
-
-        let mut sum = 0.0f64;
-        let mut switches = 0usize;
-        let mut logp = 0.0f64;
-        for i in 0..self.n_markers {
-            let s1 = self.path1[i] as f64;
-            let s2 = self.path2[i] as f64;
-            sum += s1 + s2;
-            if i > 0 {
-                if self.path1[i] != self.path1[i - 1] {
-                    switches += 1;
-                }
-                if self.path2[i] != self.path2[i - 1] {
-                    switches += 1;
-                }
-            }
-            logp += (self.path1[i] as f64 + 1.0).ln();
-        }
-
-        let denom = (self.n_markers * 2) as f64;
-        self.trace.mean_state = sum / denom;
-        self.trace.switch_rate = if self.n_markers > 1 {
-            switches as f64 / ((self.n_markers - 1) as f64 * 2.0)
-        } else {
-            0.0
-        };
-        self.trace.log_likelihood = logp;
     }
 
     #[inline]
@@ -2128,8 +2072,9 @@ impl<'a, RefSpace> MosaicChain<'a, RefSpace> {
     }
 }
 
-impl<RefSpace> MarkovChain<MosaicTrace> for MosaicChain<'_, RefSpace> {
-    fn step(&mut self) -> &MosaicTrace {
+impl<RefSpace> MosaicChain<'_, RefSpace> {
+    /// One Gibbs sweep: sample path1 given path2, then path2 given path1.
+    fn step(&mut self) {
         // Proper Gibbs sampling: H1 and H2 must each condition on the other.
         //
         // First iteration: use combined_checkpoints (marginal) to initialize path1.
@@ -2298,12 +2243,6 @@ impl<RefSpace> MarkovChain<MosaicTrace> for MosaicChain<'_, RefSpace> {
             &mut self.allele_probs,
             EmissionMode::Hap,
         );
-        self.update_trace();
-        &self.trace
-    }
-
-    fn current_state(&self) -> &MosaicTrace {
-        &self.trace
     }
 }
 

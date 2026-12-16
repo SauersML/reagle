@@ -8,8 +8,6 @@ on:
         required: false
         type: boolean
         default: false
-  schedule:
-    - cron: "0 */2 * * *"
   push:
     branches: [ "main" ]
     paths-ignore:
@@ -20,36 +18,7 @@ on:
       - 'README.md'
 
 jobs:
-  gate:
-    name: Gate scheduled runs on recent changes
-    runs-on: ubuntu-latest
-    outputs:
-      run: ${{ steps.check.outputs.run }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-      - id: check
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" != "schedule" ]; then
-            echo "Event ${{ github.event_name }} is not a schedule; running."
-            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          latest=$(git log -1 --format=%ct)
-          now=$(date +%s)
-          age_min=$(( (now - latest) / 60 ))
-          window=180
-          if [ "$age_min" -lt "$window" ]; then
-            echo "Last commit ${age_min}m ago (< ${window}m); running scheduled job."
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Last commit ${age_min}m ago (>= ${window}m); nothing changed, skipping."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
   check-status:
-    needs: gate
-    if: ${{ github.event_name != 'schedule' || needs.gate.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check PR stability
@@ -126,7 +95,7 @@ jobs:
         id: select-matrix
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "schedule" ] || { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.run_all || 'false' }}" = "true" ]; }; then
+          if [ "${{ github.event.inputs.run_all || 'false' }}" = "true" ]; then
             echo 'matrix={"include":[{"person":"Kat","file_path":"data/kat_suricata/23andme_genome_kat_suricata_v5_full_20171221130201.txt","truth_glob":"data/kat_suricata/**"},{"person":"Kat","file_path":"data/kat_suricata/ancestrydna.txt","truth_glob":"data/kat_suricata/**"},{"person":"Christopher","file_path":"data/christopher_smith/dna-data-2023-09-26.zip","truth_glob":"data/christopher_smith/**"},{"person":"Christopher","file_path":"data/christopher_smith/genome_Christopher_Smith_v5_Full_20230926164611.zip","truth_glob":"data/christopher_smith/**"}]}' >> "$GITHUB_OUTPUT"
           else
             echo 'matrix={"include":[{"person":"Kat","file_path":"data/kat_suricata/23andme_genome_kat_suricata_v5_full_20171221130201.txt","truth_glob":"data/kat_suricata/**"}]}' >> "$GITHUB_OUTPUT"
